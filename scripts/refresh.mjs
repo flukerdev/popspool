@@ -47,21 +47,25 @@ for (const t of POOL) {
   for (const g of await cfbd('/games', { year: YEAR, team: t, seasonType: 'regular' })) gmap[g.id] = g;
   for (const l of await cfbd('/lines', { year: YEAR, team: t, seasonType: 'regular' })) lmap[l.id] = l;
 }
-const games = Object.values(gmap);
+// CFBD files conference championship games under seasonType 'regular'. Pop's pool
+// counts the 12-game regular season only, so drop them (and anything in December).
+const isTitleGame = g => /championship/i.test(g.notes || '') ||
+  (g.startDate || '') >= `${YEAR}-12-01`;
+const games = Object.values(gmap).filter(g => !isTitleGame(g));
 
 // off-grid teams: banked record + count of remaining games
 const OFF = {};
 for (const [team, cfg] of Object.entries(OFFGRID)) {
   const gs = await cfbd('/games', { year: YEAR, team, seasonType: 'regular' });
   let w = 0, l = 0;
-  for (const g of gs) {
+  for (const g of gs.filter(g => !isTitleGame(g))) {
     if (!g.completed || g.homePoints == null) continue;
     const home = g.homeTeam === team;
     const me = home ? g.homePoints : g.awayPoints;
     const them = home ? g.awayPoints : g.homePoints;
     if (me > them) w++; else l++;
   }
-  OFF[team] = { ...cfg, w, l, remaining: gs.length - w - l, scheduled: gs.length };
+  OFF[team] = { ...cfg, w, l, remaining: Math.max(0, cfg.games - w - l), scheduled: cfg.games };
   console.log(`${team}: ${w}-${l}, ${OFF[team].remaining} remaining of ${gs.length}`);
 }
 
